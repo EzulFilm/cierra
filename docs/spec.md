@@ -175,6 +175,28 @@ weights exp(−½(t/σ)²) normalised, horizontal then vertical, edge pixels rep
 Notation: input W (per channel R, G, B), output O. `S = 1/17.52`. A node's result is
 `W + (O − W)·mix·mask(W)` (mask = 1 when absent; mask computed from the node's input).
 
+**Domain and clipping (for hosts).** Ops take and return ACEScct code values in AP1. The program itself is
+unbounded: no node clips its output to [0, 1] unless its row below says so (`clip(...)` inside a formula is that op's
+own clamp of an intermediate, e.g. wheels' y = clip(Y, 0, 1)). Out-of-range light (code values above 1, or below 0 from
+a negative AP1 channel) passes through each node by the same formula. Clipping belongs to the host, before and after
+the program. The reference host does the following, and a host that must match it reproduces it:
+- Before (into W): the input light (linear Rec.709) is converted to AP1 linear, then max(·, 0) per channel, then
+  ACEScct-encoded. There is no upper clip: light above 1.0 enters as code above enc(1.0) = 0.5548.
+- After (out of O): L = M_AP1→709·dec(O) (linear Rec.709), then the soft clip (knee k = 0.9):
+  y = clip(0.2126 L_R + 0.7152 L_G + 0.0722 L_B, 0, 1); p = max_c L;
+  where p > k: target = k + (1 − k)·tanh((p − k)/(1 − k)), t = clip((target − y)/max(p − y, 1e−9), 0, 1),
+  L ← y + (L − y)·t;
+  then m = min_c L; where m < 0: t₂ = clip(y/max(y − m, 1e−9), 0, 1), L ← y + (L − y)·t₂;
+  then L ← clip(L, 0, 1), then the sRGB encoding.
+  Consequences: the luminance y is clamped to [0, 1] first, so a bright saturated highlight whose clamped luminance
+  is at or above its target goes neutral (t = 0, every channel = y; white when Y ≥ 1), e.g. (4, 1.5, 0.5) → (1, 1, 1).
+  The brightest channel can reach 1.0 exactly, e.g. (3, 0.2, 0.1) → (1.0, 0.732, 0.722). Below the knee, with no
+  negative channel, nothing changes. The output is sRGB / Rec.709, not Display P3. A look with output "aces2" uses the
+  ACES 2.0 SDR output transform instead (aces2 row below).
+- A colour cube of a program: bake ACEScct in → ACEScct out (the program alone), with the host's own input and output
+  steps around it; baking in a display space would put the host's clip inside the cube. A cube sampled over ACEScct
+  code 0..1 only (code 0 = linear −0.0069, code 1 = linear 222.9) does not carry input light above code 1.
+
 Pointwise (LUT and DCTL):
 
 | op | parameters (range, default) | maths |
