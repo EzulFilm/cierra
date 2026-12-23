@@ -418,7 +418,7 @@ Operations:
     radius_px: num 1..200 [px], default 8.0. box radius of the guided filter
     edge: num 0.001..0.2 [cv], default 0.02. luma step treated as an edge (sqrt of the filter's eps)
     protect_blacks: bool, default True.
-  denoise()  [spatial, spatial] Spatial noise reduction (guided filter on the ACEScct values): luma is smoothed where it is flatter than `edge` and edges keep their shape; chroma (Cb, Cr) is smoothed over twice the radius, guided by luma so colour stays inside its edges. strength 0 = unchanged. One frame at a time (temporal_denoise averages over frames).
+  denoise()  [spatial, spatial] Spatial noise reduction (guided filter on the ACEScct values): luma is smoothed where it is flatter than `edge` and edges keep their shape; chroma (Cb, Cr) is smoothed over twice the radius, each channel by itself, so its own steps larger than `edge` keep their shape. strength 0 = unchanged. One frame at a time (temporal_denoise averages over frames).
     strength: num 0..1 [x], default 0.5. blend to the filtered picture; 0 = unchanged, 1 = full
     radius_px: num 1..50 [px], default 3.0. box radius of the luma filter (chroma uses twice it)
     edge: num 0.001..0.2 [cv], default 0.02. luma step kept as an edge (sqrt of the filter's eps); ~2-3x the noise std

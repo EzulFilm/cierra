@@ -247,8 +247,8 @@ _op("guided_detail", "spatial", "Edge-aware detail on luma (guided filter): edge
      "edge": P("num", 0.001, 0.2, 0.02, "cv", "luma step treated as an edge (sqrt of the filter's eps)"),
      "protect_blacks": P("bool", default=True)}, **_SP)
 _op("denoise", "spatial", "Spatial noise reduction (guided filter on the ACEScct values): luma is smoothed where it "
-    "is flatter than `edge` and edges keep their shape; chroma (Cb, Cr) is smoothed over twice the radius, guided by "
-    "luma so colour stays inside its edges. strength 0 = unchanged. One frame at a time (temporal_denoise averages "
+    "is flatter than `edge` and edges keep their shape; chroma (Cb, Cr) is smoothed over twice the radius, each "
+    "channel by itself, so its own steps larger than `edge` keep their shape. strength 0 = unchanged. One frame at a time (temporal_denoise averages "
     "over frames).",
     {"strength": P("num", 0.0, 1.0, 0.5, "x", "blend to the filtered picture; 0 = unchanged, 1 = full"),
      "radius_px": P("num", 1.0, 50.0, 3.0, "px", "box radius of the luma filter (chroma uses twice it)"),

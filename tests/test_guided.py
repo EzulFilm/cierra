@@ -108,6 +108,26 @@ def test_denoise_keeps_an_edge_sharp():
     assert after - before <= 0.25 and blurred > 3, (before, after, blurred)
 
 
+def test_denoise_smooths_each_colour_channel_by_itself():
+    """Brightness has no say in the colour: the same Cb and Cr under a flat, a stepped and a noisy luma come out the
+    same, and Cb comes out the same whatever Cr is. A colour step with no luma step keeps >= 70 % of its height 3 px
+    away from the edge (77 % measured)."""
+    from cierra.engine import from_opponent, opponent
+    h, w = 48, 96
+    rng = np.random.default_rng(5)
+    step = np.where(np.arange(w)[None, :] < w // 2, -0.025, 0.025) * np.ones((h, 1))
+    cb, cr = step + rng.normal(0, 0.005, (h, w)), -step + rng.normal(0, 0.005, (h, w))
+    flat = np.full((h, w), 0.4)
+    lumas = (flat, np.where(np.arange(h)[:, None] < h // 2, 0.2, 0.6) * np.ones((1, w)), flat + rng.normal(0, 0.05, (h, w)))
+    outs = [opponent(_grade(from_opponent(y, cb, cr), "denoise(strength: 1)"))[3:5] for y in lumas]
+    for o in outs[1:]:
+        assert np.allclose(o, outs[0], atol=1e-12)
+    other = opponent(_grade(from_opponent(flat, cb, np.zeros((h, w))), "denoise(strength: 1)"))[3]
+    assert np.allclose(other, outs[0][0], atol=1e-12)
+    clean = opponent(_grade(from_opponent(flat, step, -step), "denoise(strength: 1)"))[3].mean(0)
+    assert (clean[w // 2 + 3] - clean[w // 2 - 4]) / 0.05 >= 0.7
+
+
 def test_denoise_is_refused_by_pointwise_and_pixel_shader_targets(tmp_path):
     from cierra.compile.cuda import CUDAError, compile_cuda
     from cierra.compile.dctl import DCTLError, compile_dctl

@@ -1362,7 +1362,7 @@
   "denoise": {
    "aux_planes": [],
    "category": "spatial",
-   "doc": "Spatial noise reduction (guided filter on the ACEScct values): luma is smoothed where it is flatter than `edge` and edges keep their shape; chroma (Cb, Cr) is smoothed over twice the radius, guided by luma so colour stays inside its edges. strength 0 = unchanged. One frame at a time (temporal_denoise averages over frames).",
+   "doc": "Spatial noise reduction (guided filter on the ACEScct values): luma is smoothed where it is flatter than `edge` and edges keep their shape; chroma (Cb, Cr) is smoothed over twice the radius, each channel by itself, so its own steps larger than `edge` keep their shape. strength 0 = unchanged. One frame at a time (temporal_denoise averages over frames).",
    "identity_with_defaults": false,
    "kind": "spatial",
    "params": {

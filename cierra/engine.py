@@ -497,8 +497,8 @@ def op_denoise(code, ctx, strength, radius_px, edge, chroma):
     s, sc = strength, strength * chroma
     yd = y + s * (guided_filter(y, y, r, eps) - y)
     if sc:
-        cb = cb + sc * (guided_filter(y, cb, 2 * r, eps) - cb)
-        cr = cr + sc * (guided_filter(y, cr, 2 * r, eps) - cr)
+        cb = cb + sc * (guided_filter(cb, cb, 2 * r, eps) - cb)  # each colour channel is its own guide
+        cr = cr + sc * (guided_filter(cr, cr, 2 * r, eps) - cr)
     return from_opponent(yd, cb, cr)
 
 

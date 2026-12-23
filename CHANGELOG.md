@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Changed: `denoise` smooths each colour channel by itself; brightness no longer steers it. Pictures graded with
+  `denoise` look slightly different from before (with `chroma: 0` they do not change). On a test patch the colour noise
+  left is about the same (10 % against 8 %, noise 0.01 cv). A 0.05 cv colour step, 3 px from the edge: 77 % is left
+  where only the colour changes (47 % before), and 77 % where the brightness changes too (99 % before), so weak colours
+  can bleed a little across such edges. A smaller `edge` or `chroma` keeps them tighter and removes less noise.
 - New op `matte`: no true black and no true white, like a print on uncoated paper. `black` is an ink black (a veil
   of light, 18 % grey held), `white` a ceiling in stops over grey that luma rolls off to (every channel moves by the
   same amount, so colour is kept), `ink` and `paper` tint the two ends. One global curve; mid-tones keep their contrast.
