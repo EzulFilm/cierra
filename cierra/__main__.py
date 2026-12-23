@@ -98,7 +98,11 @@ def read_image(path, code_range="full", frame=0):
             raise ImageRangeError(f"{p}: --range video is for integer TIFFs (8 / 16-bit), not {a.dtype} floats")
         return a.astype(np.float64).transpose(2, 0, 1)
     from PIL import Image
-    with Image.open(p) as im:
+    try:
+        opened = Image.open(p)
+    except Image.DecompressionBombError as e:
+        raise ImageInputError(f"{p}: {e}") from None
+    with opened as im:
         depth, colour_type = _png_depth(p) if im.format == "PNG" else (8, None)
         if depth == 16 and colour_type != 0:  # Pillow hands 16-bit colour PNGs back as 8-bit RGB
             raise ImageInputError(f"{p}: a 16-bit colour PNG would be read as 8-bit; save it as a 16-bit TIFF")
@@ -107,6 +111,113 @@ def read_image(path, code_range="full", frame=0):
         else:
             a = np.asarray(im.convert("RGB"))
     return _codes_to_unit(a, code_range).transpose(2, 0, 1)
+
+
+def _refuse_hidden(path, im, display):
+    """A picture that other programs show differently from the pixels read here cannot be measured: see-through parts,
+    more than one picture, or (display) a PNG that names its own brightness or colour code."""
+    if im.has_transparency_data and (im.mode.startswith("I") or im.convert("RGBA").getchannel("A").getextrema()[0] < 255):
+        raise ImageInputError(f"{path}: the picture is partly see-through: save it without transparency first")
+    if im.format != "MPO" and getattr(im, "n_frames", 1) > 1:  # MPO: a JPEG with extra pictures, as many phones write them
+        raise ImageInputError(f"{path}: the file holds {im.n_frames} pictures: give one")
+    if im.format == "PNG" and display:
+        gamma, profile = im.info.get("gamma"), "icc_profile" in im.info or "srgb" in im.info
+        if gamma and not profile and abs(gamma - 1 / 2.2) > 0.001:
+            raise ImageInputError(f"{path}: the PNG asks for gamma {gamma:g}: convert it to sRGB first")
+        code = _png_chunk(path, b"cICP")
+        if code not in (None, b"\x01\x0d\x00\x01"):
+            raise ImageInputError(f"{path}: the PNG names colour code {'/'.join(map(str, code))} (cICP): convert it to "
+                                  "sRGB first")
+
+
+def _png_chunk(path, name):
+    """The data of a PNG's first chunk of that name before the picture data, or None."""
+    with open(path, "rb") as f:
+        f.seek(8)
+        while len(head := f.read(8)) == 8 and head[4:] not in (b"IDAT", b"IEND"):
+            n = int.from_bytes(head[:4], "big")
+            if head[4:] == name:
+                return f.read(min(n, 64))
+            f.seek(n + 4, 1)
+    return None
+
+
+def _tags(path, display=True):
+    """(colour profile name, EXIF orientation) of a still. No profile counts as sRGB; an unreadable one is "unknown".
+    Refuses what _refuse_hidden refuses."""
+    import io
+    p = Path(path)
+    from . import video
+    if p.suffix.lower() == ".npy" or video.is_video(p):
+        return "sRGB", 1
+    from PIL import Image
+    try:
+        if p.suffix.lower() in (".tif", ".tiff"):
+            import tifffile
+            with tifffile.TiffFile(p) as t:
+                tag, turn = t.pages[0].tags.get(34675), t.pages[0].tags.get(274)
+                icc, turn = tag and tag.value, int(turn.value) if turn else 1
+                pages = sum(not int(q.subfiletype or 0) & 5 for q in t.pages)  # 1: a reduced copy, 4: a mask
+                if pages > 1:
+                    raise ImageInputError(f"{path}: the file holds {pages} pictures: give one")
+                a = t.pages[0].asarray() if t.pages[0].samplesperpixel in (2, 4) else None
+            if a is not None:
+                full = np.iinfo(a.dtype).max if np.issubdtype(a.dtype, np.integer) else 1
+                if not (np.take(a, -1, 0 if a.shape[0] in (2, 4) and a.shape[-1] not in (2, 4) else -1) >= full).all():
+                    raise ImageInputError(f"{path}: the picture is partly see-through: save it without "
+                                          "transparency first")
+        else:
+            with Image.open(p) as im:
+                _refuse_hidden(path, im, display)
+                icc, turn = im.info.get("icc_profile"), im.getexif().get(274, 1)
+        turn = turn if turn in range(1, 9) else 1
+        if not icc:
+            return "sRGB", turn
+        from PIL import ImageCms
+        name = ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(io.BytesIO(icc))).strip()
+    except ImageInputError:
+        raise
+    except (OSError, ImportError, ValueError, TypeError, AttributeError) as e:
+        return f"unknown ({type(e).__name__})", 1
+    return "sRGB" if name.lower().startswith("srgb") else name or "unknown", turn
+
+
+def read_display(path):
+    """A display picture for measuring: (picture, codes, profile, turn). codes: as decoded, the picture's identity. picture:
+    upright, in sRGB primaries: a Display P3 file (most phone photos) is converted and clipped to sRGB, any profile
+    but these two is refused, because its colours would be read wrong without a word."""
+    codes, (profile, turn) = read_image(path), _tags(path)
+    if profile not in ("sRGB", "Display P3"):
+        raise ImageInputError(f"{path}: colour profile {profile!r}: convert the picture to sRGB or Display P3 first")
+    img = codes
+    if profile == "Display P3":
+        from . import colour as C
+        m = np.linalg.inv(C.M709_XYZ) @ C.rgb_to_xyz("p3d65")
+        img = np.clip(C.srgb_encode(C.apply_matrix(m, C.display_decode(codes, "srgb"))), 0, 1)
+    if turn in (2, 4, 5, 7):  # EXIF: mirrored, before the turn
+        img = img[:, :, ::-1]
+    k = {3: 2, 4: 2, 5: 1, 6: 3, 7: 3, 8: 1}.get(turn, 0)
+    return np.rot90(img, k, axes=(1, 2)).copy(), codes, profile, turn
+
+
+def read_for(kind, path):
+    """read_display for an sRGB photo; any other input kind (log, linear, a video master) is read as the program says,
+    whatever profile the file carries."""
+    if kind == "srgb_photo":
+        return read_display(path)
+    codes = read_image(path)
+    _tags(path, display=False)  # still refuses a see-through picture
+    return codes, codes, "as input", 1
+
+
+def _overwrites(outputs, inputs):
+    """The first output that is one of the inputs or another output, or None. Two names of one file count."""
+    done = [Path(p) for p in inputs if p]
+    for p in (Path(p) for p in outputs if p):
+        if any(p.resolve() == q.resolve() or p.exists() and q.exists() and p.samefile(q) for q in done):
+            return p
+        done.append(p)
+    return None
 
 
 def input_range(path, code_range):
@@ -190,6 +301,18 @@ def main(argv=None):
                   "full, or a video stream's own tag")
     FRAME_HELP = "the frame of a video input to read (0 = first)"
     r.add_argument("--range", dest="code_range", choices=RANGES, help=RANGE_HELP)
+    v = sub.add_parser("prove", help="measure the program's checks on a before / after pair: PASS or FAIL each")
+    v.add_argument("program"), v.add_argument("image", help="the picture before the edit")
+    v.add_argument("after", nargs="?", help="the picture after the edit, made by any tool (sRGB display pictures of "
+                   "the same frame and size); left out: the program's own render of the image")
+    v.add_argument("--input"), v.add_argument("--json", help="also write the full result to this file")
+    v.add_argument("--out", help="write the program's finished picture (PNG), measure that file, and put the proof file "
+                   "beside it (OUT.proof.json)")
+    v.add_argument("--record", help="write the proof file here (with AFTER, or instead of OUT.proof.json)")
+    w = sub.add_parser("verify", help="check a proof file against the two pictures: is it whole, are these the pictures, "
+                       "does the program make the same picture, do the checks measure the same. Exit code: 0 verified and "
+                       "the result is pass, 3 verified and the result is fail, 1 not verified, 2 cannot be read")
+    w.add_argument("record"), w.add_argument("before"), w.add_argument("after")
     d = sub.add_parser("dctl")
     d.add_argument("program"), d.add_argument("out_dir")
     d.add_argument("--frame", type=FRAME, default=0), d.add_argument("--split", action="store_true")
@@ -270,10 +393,15 @@ def main(argv=None):
         return _run(a)
     except CierraError as e:  # a program the parser or checker refuses: say why, no traceback
         print(f"{getattr(a, 'program', '')}: {e}".lstrip(": "), file=sys.stderr)
-        return 1
+        return 2 if a.cmd in ("prove", "verify") else 1
     except ImageInputError as e:  # e.g. --range video on a float image: one line, no traceback
         print(e, file=sys.stderr)
-        return 1
+        return 2 if a.cmd in ("prove", "verify") else 1
+    except (OSError, UnicodeError, RecursionError) as e:  # 1 would mean "measured, and it failed"
+        if a.cmd not in ("prove", "verify"):
+            raise
+        print(e, file=sys.stderr)
+        return 2
 
 
 def _run(a):
@@ -294,6 +422,66 @@ def _run(a):
         kind = a.input or (prog.input if own else "srgb_photo")
         aux = {"frames": near} if near is not None else None
         write_png(a.out, render(prog, img, frame=a.frame, aux=aux, input=kind))
+    elif a.cmd == "prove":
+        from .prove import lines, prove_pair, prove_program
+        prog = load_file(a.program)
+        own = a.image.lower().endswith(".npy") or prog.input in ("srgb_photo", "rec1886_photo")
+        kind = "srgb_photo" if a.after else a.input or (prog.input if own else "srgb_photo")
+        edit, after_path, after = "other" if a.after else "program", a.after or a.out, None
+        dest = Path(a.record or f"{a.out}.proof.json")
+        try:
+            if a.record and not after_path:
+                raise ValueError("--record needs the finished picture: give AFTER, or --out")
+            over = _overwrites((a.out, dest if a.out or a.record else None, a.json), (a.program, a.image, a.after))
+            if over:
+                raise ValueError(f"{over} would be overwritten: --out, --record and --json each need a file of their own")
+            source = read_for(kind, a.image)
+            img = source[0]
+            if a.after:
+                if a.out:
+                    raise ValueError("--out writes the program's own render; with AFTER there is nothing to write")
+                if a.input:
+                    raise ValueError("--input is for the program's own render; a before / after pair is sRGB display")
+                after = read_display(a.after)
+                res = prove_pair(prog, img, after[0])
+            else:
+                if a.out:
+                    from .engine import render
+                    if not a.out.lower().endswith(".png"):
+                        raise ValueError("--out writes a PNG")
+                    write_png(a.out, render(prog, img, input=kind))
+                    after = read_display(a.out)
+                res = prove_program(prog, img, input=kind, delivered=after and after[0])
+        except (ValueError, OSError) as e:
+            print(e, file=sys.stderr)
+            return 2
+        if a.out or a.record:
+            from .record import canonical, digest, make, node_effects
+            nodes = node_effects(prog, img, kind) if edit == "program" else None
+            rec = make(prog, res, a.image, source, after_path, after, edit, kind, nodes)
+            dest.write_text(canonical(rec), encoding="utf-8")
+            print(f"wrote {dest} (sha256 {digest(rec)})")
+            idle = [n for n, e in rec["nodes"].items() if e["changed_de00"] == 0]
+            if idle:
+                print("NOTE  no effect on this picture: node " + ", ".join(idle))
+        print("\n".join(lines(res)))
+        if a.json:
+            Path(a.json).write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
+        return 0 if res["ok"] else 1
+    elif a.cmd == "verify":
+        from .record import verify
+        try:
+            steps, said = verify(Path(a.record).read_text(encoding="utf-8"), a.before, a.after, read_for)
+        except (ValueError, OSError) as e:
+            print(f"{a.record}: {e}" if isinstance(e, ValueError) else e, file=sys.stderr)
+            return 2
+        for name, ok, text in steps:
+            print(f"{'PASS' if ok else 'FAIL'}  {name}: {text}")
+        good = all(ok for _, ok, _ in steps)
+        if good:
+            print("NOTE  not checked: the file names, when the proof was made and by which Cierra version")
+        print(f"VERIFIED: the recorded result is {said.upper()}" if good else "NOT VERIFIED")
+        return (0 if said == "pass" else 3) if good else 1
     elif a.cmd in ("dctl", "wgsl", "cuda"):
         from .compile.cuda import CUDAError, compile_cuda
         from .compile.dctl import DCTLError, compile_dctl

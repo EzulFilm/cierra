@@ -896,6 +896,17 @@ def make_ctx(prog, width, frame=0, aux=None, px_scale=None):
             "px_scale": float(px_scale) if px_scale is not None else width / prog.reference_width}
 
 
+def _set_aside(code):
+    """(code with every pixel that holds a NaN or an infinity read as mid-grey, where those pixels are or None). One
+    broken pixel would otherwise reach every pixel a blur or a running mean carries it to. The pixel itself comes out
+    as NaN, so the caller still sees it."""
+    nx = xp(code)
+    broken = ~nx.isfinite(code).all(0)
+    if not bool(broken.any()):
+        return code, None
+    return nx.where(broken[None], GREY, code), broken
+
+
 def grade_working(code, prog, frame=0, aux=None, px_scale=None, display_referred=False, device=None):
     """ACEScct in -> graded ACEScct out (photo_graph first when display_referred). device "gpu" (or
     CIERRA_DEVICE=gpu) runs the graph on the GPU; the result comes back as the kind of array that went in."""
@@ -905,14 +916,18 @@ def grade_working(code, prog, frame=0, aux=None, px_scale=None, display_referred
             raise ValueError(f"the program needs the {r!r} plane")
     dev, back = pick_device(device), "gpu" if xp(code) is not np else "cpu"
     code = to_device(code, dev)
+    code, broken = _set_aside(code)
     ctx["aux"] = {k: to_device(v, dev) if k == "depth" else (to_device(v, dev).astype(np.int64) if dev == "gpu"
                                                             else v) for k, v in ctx["aux"].items() if k != "frames"}
     if "frames" in (aux or {}):  # {offset: (3, H, W) ACEScct}: neighbouring frames, before photo_graph like `code`
-        ctx["aux"]["frames"] = {int(k): to_device(v, dev) for k, v in aux["frames"].items()}
+        ctx["aux"]["frames"] = {int(k): _set_aside(to_device(v, dev))[0] for k, v in aux["frames"].items()}
     ctx["prog"], ctx["display_referred"] = prog, display_referred
     if display_referred and prog.photo_graph is not None:
         code = run_graph(code, prog.photo_graph, prog, ctx)
-    return to_device(run_graph(code, prog.graph, prog, ctx), back)
+    out = run_graph(code, prog.graph, prog, ctx)
+    if broken is not None:
+        out = xp(out).where(broken[None], np.nan, out)
+    return to_device(out, back)
 
 
 def render(prog, image, frame=0, aux=None, px_scale=None, input=None, device=None):

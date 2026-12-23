@@ -31,11 +31,15 @@ Pipeline for one frame `f` of an image `I`:
 
 All maths is per frame; keyframed values are evaluated at `f` before the frame is processed.
 
+A pixel of `W0` with a NaN or an infinite channel is read as 18 % grey by every node and comes out as NaN, so it stays
+one broken pixel and does not spread through blurs. The same holds for neighbouring frames. This is the reference
+engine; the compiled targets do not guard against such pixels.
+
 ## 2. Grammar (EBNF)
 
 ```
 program     = ws* "cierra" NUMBER NL { statement | NL } EOF
-statement   = meta | node | modifier | graphdecl | keydecl
+statement   = meta | node | modifier | graphdecl | keydecl | checkdecl
 meta        = "name" STRING | "about" STRING | "input" IDENT | "output" call
             | "reference_width" INT | "fps" NUMBER | "seed" INT
             | "requires" IDENT { "," IDENT }
@@ -44,6 +48,7 @@ modifier    = ( "mask" mask | "mix" value | "label" STRING | "off" ) { modifier_
 modifier_inline = "mask" mask | "mix" value | "label" STRING | "off"
 graphdecl   = ( "graph" | "photo_graph" ) [ "=" ] gexpr NL
 keydecl     = "key" IDENT "=" mask NL
+checkdecl   = "check" IDENT "=" call NL
 call        = IDENT [ "(" [ arg { "," arg } [ "," ] ] ")" ]
 arg         = IDENT ":" value
 value       = NUMBER [ ".." NUMBER ] | STRING | "true" | "false" | IDENT
@@ -67,7 +72,7 @@ words that cannot name a node or key: `pass parallel layer keys true false not a
 key reference (§6.1); `key` at the start of a line starts a key statement.
 
 Uniqueness: each program-level statement (`name`, `about`, `input`, `output`, `reference_width`, `fps`, `seed`,
-`requires`, `graph`, `photo_graph`) appears at most once; node and key names are unique (one name space); a parameter appears at most once in
+`requires`, `graph`, `photo_graph`) appears at most once; node, key and check names are unique (one name space); a parameter appears at most once in
 a call; each node modifier (`mask`, `mix`, `label`, `off`) appears at most once per node, whether written on the node's
 line or on the lines after it (combine masks with `and` / `or`); `layer()` takes `mode` and `opacity` at most once
 each; keyframe frames increase strictly. Each of these is an error, not a "last one wins".
@@ -407,6 +412,80 @@ float64 transcendental functions may differ in the last bits; golden tests use a
 Grain across targets: the integer hash (§5) is exact on every target (uint32 arithmetic), so every target picks the
 same random cells. What follows is floating point (float64 in the reference, float32 in DCTL, WGSL and CUDA), so grain values agree
 within the target parity tolerance above, not bit for bit.
+
+## 13. Checks
+
+A `check` statement is a claim about the picture before and after the edit. It never changes a render, and no target
+reads it. `cierra prove` measures every check and answers PASS or FAIL for each.
+
+```
+key faces = skin()
+key rest = not skin(width: 60)
+check faces_warmer = change(at: faces, measure: warmth, by: 0.5..4)
+check rest_kept = keep(at: rest)
+```
+
+`at` names a `key` statement (left out: the whole picture). The region is made on the picture before the edit, so the key
+may not read a node's key (§6.1).
+
+| check | parameters | passes when |
+|---|---|---|
+| change | at, measure (lightness, colour, warmth, contrast), by lo..hi | lo ≤ after − before ≤ hi over the cells with region weight ≥ 0.5 |
+| keep | at, max_de 0..50 (1) dE00, spot_pct 0..100 (0.2), share_pct 0..100 (1) | over the cells with region weight ≥ 0.98: the largest 8-connected spot with ΔE00 > max_de is ≤ spot_pct % of them, and all such cells ≤ share_pct % |
+| hue | at, max_deg 0..180 (10), spot_pct 0..100 (0.2) | no 8-connected spot of cells whose CIELAB hue turned by more than max_deg is over spot_pct % of the cells read; a turn counts when its CIELAB hue difference is over 2.3; read: cells with C* ≥ 8 before and ≥ 2 after |
+| left | at, measure (colour, detail), min_pct 0..100 (50), spot_pct 0..100 (0.2) | no such spot of cells that keep less than min_pct % of the measure, in % of the cells read; read: colour C* ≥ 8 before, detail ≥ 0.5 before |
+| white | at, max_c 0..50 (3), spot_pct 0..100 (0.2) | no such spot of cells that were clipped before (every channel ≥ 0.998) has C* > max_c after, in % of those cells; passes when nothing was clipped |
+
+`hue`, `left` and `white` use the cells with region weight ≥ 0.98, as `keep` does. Detail = the standard deviation of L* in a
+7 × 7 square of cells.
+
+Measures, on the display picture: lightness = mean L*; colour = mean C*ab; warmth = 100 · mean(Cr − Cb), with Cb and Cr
+of the display code values (Rec. 709); contrast = L* p75 − p25.
+
+Both pictures are box-averaged by a whole factor to 480 or more cells wide (under 960 wide: as they are; the last row
+and column are repeated to fill the last cells). Any change that averages out inside the cells is not seen, however large
+its area: fine stripes, grain, sharpening, a smoothed skin. A region with fewer than 16 cells to read fails, and so does every check when either
+picture holds a non-finite value. The damage gate always runs: the edit is proved only when every check passes, the gate
+raises no flag and the two pictures differ in 8 bits. The result also says what share of the picture no check reads: `hue`,
+`left` and `white` read only the cells named in the table, so a grey wall that turns red is no matter for `hue`; `keep`
+sees it.
+
+The default limits are for a region that is meant to stay (`at: sky`), not for a strong look on the whole picture: on 8
+public photos with three film looks each, none of the 24 pairs passed all of `hue`, `left` (both measures) and `white` over
+the whole picture (2026-12-23). Name the region, or give wider limits.
+
+A pass says the numbers hold. It does not say that the picture looks good, or who made it.
+
+### 13.1 Proof file
+
+`cierra prove PROGRAM IMAGE --out OUT.png` writes the finished picture, reads that file back, measures it, and writes
+`OUT.png.proof.json` beside it. With a picture made elsewhere (`cierra prove PROGRAM BEFORE AFTER --record FILE`) the
+pair is only measured.
+
+The file is one JSON object in UTF-8 with sorted keys and no spaces: `record` {form "edit-record", version 2}, `tool`,
+`program` {text, sha256}, `source` and `delivered` {name, sha256, content_sha256, size [w, h], profile,
+orientation}, `content_form`, `colour`
+{input, output}, `frame`, `edit` ("program" or "other"), `models`, `checks` [{name, check, pass, value, asked, text}],
+`damage`, `unwatched_pct`, `nodes` {id: {ran, changed_de00}}, `result` ("pass" or "fail"), `made` (UTC). `content_sha256`
+hashes the decoded picture (RGB, 32-bit float, little-endian, row by row), so new metadata does not break it.
+A picture with a Display P3 profile is measured in sRGB after conversion (colours outside sRGB are clipped); a picture with
+any profile but sRGB or Display P3 is refused, and so is a picture that other programs may show differently: partly
+see-through, several pictures in one file, or a PNG with its own gamma or colour code. Of a JPEG that carries extra
+pictures, as many phones write them, only the main one is measured. `orientation` is the turn the file
+asks for (EXIF 1 to 8; the picture is measured upright). `changed_de00` is the largest difference that leaving the node out makes; 0 means it did nothing to this picture.
+
+`cierra verify PROOF BEFORE AFTER` answers PASS or FAIL for each: the file is whole; both pictures are the recorded
+ones, with the recorded size, profile and orientation; the program makes the finished picture again, within 1 of 255
+(only for `edit` "program"); and a record made anew from the program and the pictures equals the recorded one, field by
+field. There, `value`, `unwatched_pct` and `changed_de00` may differ by 0.002 and a number inside a text by 0.01 in its
+second decimal; an unknown or missing field fails. It cannot check `made`, the tool's version, the file names and the
+file hashes (a file that differs while its picture is the same is reported).
+
+Exit codes of `verify`: 0 verified and the recorded result is "pass"; 3 verified and it is "fail"; 1 not verified, also when a
+picture is refused; 2 a file is missing or cannot be opened, or is no proof file. Of `prove`: 0 proved, 1 not proved, 2 not measured.
+
+A proof file ties two pictures, a program and its numbers together. It does not say who made it or when: whoever can
+change the file can write a new one, and nothing is signed. Its hash is printed when it is written, to be kept elsewhere.
 
 ## Notes (non-normative)
 

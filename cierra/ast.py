@@ -67,6 +67,16 @@ class Key:
     line: int = 0
 
 
+@dataclass
+class Check:
+    """`check name = change(...)` / `keep(...)`: a claim about the before / after pair (cierra.prove). It never changes
+    the picture. The checker fills target with the mask of the key its `at` names (None: the whole picture)."""
+    id: str
+    call: Call
+    line: int = 0
+    target: object = None
+
+
 # graph expressions
 @dataclass
 class Ref:
@@ -123,3 +133,4 @@ class Program:
     photo_graph: object = None
     requires: tuple = ()
     keys: dict = field(default_factory=dict)    # id -> Key, in declaration order
+    checks: dict = field(default_factory=dict)  # id -> Check, in declaration order

@@ -1,0 +1,24 @@
+# Make the red flower pot blue and leave the rest of the picture alone, and say so in a way that can be measured:
+#   cierra prove examples/blue_pot.cierra tests/data/frames/window_0.npy
+#   red, pot     the colour to change, and where it may change
+#   rest         everything outside the pot, a little further out than the pot itself
+#   pot_blue     the claim about the pot: its warmth falls by 20 to 90
+#   rest_kept    the claim about the rest: no visible change, not even in a small spot
+# Take "and key(pot)" out of the mask and the terracotta pot on the right turns blue too: rest_kept then fails and says
+# where. Positions are for that one picture; for another photo, move the boxes.
+cierra 0.1
+name "blue pot"
+about "One red object turned blue, with a check that nothing else moved."
+input linear_rec709
+output aces2(display: srgb)
+
+key red = qualifier(hue: 60..140, sat: 0.012..1, lum: -0.1..1.5, soft: 0.02)
+key pot = box(centre: [0.535, 0.575], size: [0.17, 0.17], roundness: 0.6, soft: 0.02)
+key rest = not box(centre: [0.535, 0.575], size: [0.19, 0.19], roundness: 0.6, soft: 0.02)
+check pot_blue = change(at: pot, measure: warmth, by: -90..-20)
+check rest_kept = keep(at: rest)
+
+node blue = hue_rotate(degrees: -150)
+  mask key(red) and key(pot)
+
+graph blue

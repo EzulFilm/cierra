@@ -21,6 +21,9 @@ guarantee, one reference engine, and compilers that are tested against it.
   `python tools/make_golden.py` and say why in the commit.
 - **No pixels to the model, no code from the model.** The LLM writes Cierra programs, which are parsed and checked
   like any other input; nothing it writes is executed.
+- **The result of a check is text.** It is printed and written to a file of its own, never put on or beside a picture as
+  a mark, a frame or a badge.
+- **The picture before the edit is called "before" or "source"**, never "verified" or "authentic".
 - **Tests need no network, GPU, key or model.** Use the rules driver or the scripted provider in tests.
 
 ## Checks

@@ -252,7 +252,7 @@ _op("denoise", "spatial", "Spatial noise reduction (guided filter on the ACEScct
     "over frames).",
     {"strength": P("num", 0.0, 1.0, 0.5, "x", "blend to the filtered picture; 0 = unchanged, 1 = full"),
      "radius_px": P("num", 1.0, 50.0, 3.0, "px", "box radius of the luma filter (chroma uses twice it)"),
-     "edge": P("num", 0.001, 0.2, 0.02, "cv", "luma step kept as an edge (sqrt of the filter's eps); ~2-3x the "
+     "edge": P("num", 0.001, 0.2, 0.02, "cv", "step kept as an edge, in luma and in each colour channel (sqrt of the filter's eps); ~2-3x the "
                "noise std"),
      "chroma": P("num", 0.0, 1.0, 1.0, "x", "chroma smoothing as a share of strength; 0 = luma only")}, **_SP)
 _op("temporal_denoise", "spatial", "Temporal noise reduction: each pixel is averaged with the same pixel in up to "
@@ -394,6 +394,44 @@ OUTPUTS = {
 BLEND_MODES = ("normal", "add", "multiply", "lighten", "darken", "screen", "overlay", "subtract", "difference")
 INTERPS = ("step", "linear", "smooth")
 
+# Claims a program makes about its own before / after pair (`check NAME = ...`, measured by cierra.prove). They are
+# not operations: no engine or target reads them. `key` parameters name a `key` statement.
+CHECKS = {}
+
+
+def _check(name, doc, params):
+    CHECKS[name] = OpSpec(name, "check", doc, params)
+
+
+_AT = P("key", None, None, None, "", "the `key` statement that names the region (left out: the whole picture)")
+CHECK_MEASURES = ("lightness", "colour", "warmth", "contrast")
+_check("change", "what the edit must change: the measure moves by an amount inside the range, in the region.", {
+    "at": _AT,
+    "measure": P("enum", None, None, None, "", "lightness (mean L*), colour (mean C*), warmth (mean Cr - Cb, in % of "
+                 "full scale), contrast (L* p75 - p25)", choices=CHECK_MEASURES, required=True),
+    "by": P("range", -100.0, 100.0, None, "", "after minus before, lowest..highest", required=True)})
+_check("keep", "what the edit must not change: no connected spot, and no large share, of the region moves visibly.", {
+    "at": _AT,
+    "max_de": P("num", 0.0, 50.0, 1.0, "dE00", "a pixel has moved when its colour difference is over this"),
+    "spot_pct": P("num", 0.0, 100.0, 0.2, "%", "largest connected moved spot allowed, in % of the region"),
+    "share_pct": P("num", 0.0, 100.0, 1.0, "%", "all moved pixels together allowed, in % of the region")})
+_SPOT = P("num", 0.0, 100.0, 0.2, "%", "largest connected bad spot allowed, in % of the cells the check reads")
+_check("hue", "colours keep their hue: no connected spot of the region turns further than max_deg.", {
+    "at": _AT,
+    "max_deg": P("num", 0.0, 180.0, 10.0, "deg", "largest turn of the CIELAB hue angle, either way"),
+    "spot_pct": _SPOT})
+_check("left", "something that was there is still there: no connected spot of the region keeps less than min_pct of it.", {
+    "at": _AT,
+    "measure": P("enum", None, None, None, "", "colour (C*) or detail (local spread of L*)", choices=("colour", "detail"),
+                 required=True),
+    "min_pct": P("num", 0.0, 100.0, 50.0, "%", "what must be left of the measure before"),
+    "spot_pct": _SPOT})
+_check("white", "white that was clipped before the edit stays free of colour.", {
+    "at": _AT,
+    "max_c": P("num", 0.0, 50.0, 3.0, "", "largest C* allowed there after the edit"),
+    "spot_pct": _SPOT})
+
+
 LIMITS = {
     "source_bytes": 65536, "nodes": 64, "graph_depth": 8, "graph_refs": 128, "keys": 64, "max_frame": 10 ** 6,
     "string": 400, "ident": 40,
@@ -402,6 +440,7 @@ LIMITS = {
     "mask_depth": 16,          # nesting of not / and / or / parentheses in one mask expression
     "mask_calls": 16,          # mask calls in one mask expression
     "mask_calls_expanded": 64,  # mask calls a node's mask makes once the key statements it uses are expanded
+    "checks": 32,              # `check` statements in one program
     "key_statements": 64,      # `key` statements in one program
     "mask_depth_expanded": 64,  # nesting of a node's mask once the key statements it uses are expanded
     "value_depth": 4,          # nesting of [ ] in a value (points are depth 2)

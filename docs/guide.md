@@ -107,7 +107,7 @@ and JPEG. Camera-log files and `photo_to_scene` still need the local server, and
 
 The columns are [red-filter B&W](../examples/bw_red_filter.cierra), [sky drama](../examples/sky_drama.cierra),
 [70s print](../examples/warm_70s_print.cierra), [Orton](../examples/orton_landscape.cierra) and
-[cross-process](../examples/cross_process_video.cierra). [examples/](../examples/) has 22 commented programs for ordinary
+[cross-process](../examples/cross_process_video.cierra). [examples/](../examples/) has 23 commented programs for ordinary
 jobs (skin, bleach bypass, day for night, an HDR deliverable, a tungsten fix, ...) and [looks/](../looks/) has three
 longer ones. The photos are CC0 camera RAWs from raw.pixls.us; `python tools/make_readme_figures.py` downloads them
 (checked by SHA-256) and rebuilds the figures. It needs rawpy.

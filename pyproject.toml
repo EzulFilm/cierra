@@ -26,13 +26,13 @@ Issues = "https://github.com/EzulFilm/cierra/issues"
 cierra = "cierra.__main__:main"
 
 [project.optional-dependencies]
-images = ["pillow>=10", "tifffile>=2024"]  # PNG / JPEG / TIFF (8, 16-bit, float) in and out, evaluation sheets
+images = ["pillow>=10.1", "tifffile>=2024"]  # PNG / JPEG / TIFF (8, 16-bit, float) in and out, evaluation sheets
 llm = ["anthropic>=2.3"]         # the Anthropic API driver (the open-weight driver needs nothing extra)
 gpu = ["wgpu>=0.30"]             # running the WGSL target (tests skip without an adapter)
 cuda = ["cupy-cuda12x[ctk]>=14"] # the reference engine on an NVIDIA GPU (render(..., device="gpu"); NVIDIA's runtime
                                  # libraries come from PyPI under NVIDIA's licence, see docs/sbom.json)
 raw = ["rawpy>=0.27"]            # tools/raw_to_video.py: camera RAW stills through LibRaw
-dev = ["pytest>=8", "colour-science>=0.4", "OpenEXR>=3.3", "tifffile>=2024", "pip-licenses>=5", "pillow>=10",
+dev = ["pytest>=8", "colour-science>=0.4", "OpenEXR>=3.3", "tifffile>=2024", "pip-licenses>=5", "pillow>=10.1",
        "anthropic>=2.3"]
 
 [tool.pytest.ini_options]

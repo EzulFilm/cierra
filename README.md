@@ -1,10 +1,33 @@
 # Cierra
 
-Cierra is a small open-source language for colour grades: a grade is a text file you can check, render and compile.
+Cierra is a small open-source language for colour grades. A grade is a text file that says what to change in a
+picture. It can also say what has to stay as it was, and Cierra measures both.
 
-![An ungraded photo, the graded photo, and the Cierra program that grades it](docs/img/readme_pipeline.png)
+![A red flower pot before the grade; turned blue by colour alone, which also turns a second pot blue; turned blue by
+colour and place, which leaves the second pot as it was](docs/img/readme_checks.png)
 
-The program under the pictures is [examples/bw_red_filter.cierra](examples/bw_red_filter.cierra), comments left out.
+The job here was to make the red pot blue and leave everything else alone. In [the program](examples/blue_pot.cierra)
+those are two lines:
+```
+check pot_blue = change(at: pot, measure: warmth, by: -90..-20)
+check rest_kept = keep(at: rest)
+```
+
+The first try, in the middle, picked the pot by its colour only. `cierra prove` says what went wrong and where:
+```
+PASS  pot_blue: warmth 20.54 -> -23.17 (-43.70; asked -90..-20)
+FAIL  rest_kept: largest moved spot 7.70 % of the region (allowed 0.2), moved in all 7.75 % (allowed 1), moved = over 1 dE00; at x 77%-100%, y 32%-71%
+NOTE  no check looks at 3.35 % of the picture
+NOT PROVED
+```
+
+On the right the pot is picked by colour and place, and both checks pass. With `--out`, Cierra writes a proof file next
+to the picture, and `cierra verify` repeats the measurement later and compares it with that file. You can also give
+`prove` a before and an after picture from another program.
+
+A pass means that these numbers hold. It doesn't mean that the picture looks good, and it doesn't say who made it or
+when. Cierra measures the picture at about 480 pixels across. A change that averages out at that size isn't seen, however
+large its area: fine stripes, grain, sharpening or smoothed skin, for example.
 
 ## Install
 
@@ -37,14 +60,21 @@ cierra dctl hello.cierra out/hello                            # -> out/hello/hel
 cierra lut hello.cierra out/hello_lut                         # -> .cube and CLF files
 ```
 
+A whole look works the same way. This one is [examples/bw_red_filter.cierra](examples/bw_red_filter.cierra), shown
+without its comments:
+
+![An ungraded photo, the graded photo, and the Cierra program that grades it](docs/img/readme_pipeline.png)
+
 ## What's in the repo
 
 - **The language.** [docs/spec.md](docs/spec.md) is the specification, and [docs/authoring.md](docs/authoring.md)
   lists every op and mask with its parameters and defaults.
-- **Examples.** [examples/](examples/) has 22 commented programs for ordinary jobs, and [looks/](looks/) has three
+- **Examples.** [examples/](examples/) has 23 commented programs for ordinary jobs, and [looks/](looks/) has three
   longer ones.
 - **A checker and a renderer.** `cierra check` reports every problem it finds, with line and column, and
   `cierra render` runs the program on an image, in NumPy on the CPU.
+- **Checks and proof files.** `cierra prove` measures the `check` lines of a program, and `cierra verify` repeats that
+  from the proof file. The rules are in [docs/spec.md](docs/spec.md), section 13.
 - **Compile targets.** DCTL, LUT (.cube and CLF), ASC CDL, ACES AMF, a CUDA kernel and a WebGPU shader, all tested
   against the renderer. When a target can't hold an op, the compiler refuses and names the node.
 - **Grading from written notes.** `cierra loop` writes the program from your notes with a language model (or, by

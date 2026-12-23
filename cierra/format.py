@@ -5,7 +5,7 @@ of canonical forms is a meaningful diff, and the content hash identifies a versi
 import hashlib
 
 from . import ast as A
-from .ops import MASKS, OPS, OUTPUTS
+from .ops import CHECKS, MASKS, OPS, OUTPUTS
 
 
 def fnum(v):
@@ -49,7 +49,7 @@ def fcall(call, spec):
         v = call.args[key]
         if v is None or (not p.required and _same(v, p.default)):
             continue
-        args.append(f"{key}: {fval(v if p.kind != 'enum' else A.Ident(v))}")
+        args.append(f"{key}: {fval(A.Ident(v) if p.kind in ('enum', 'key') else v)}")
     return f"{call.name}(" + ", ".join(args) + ")"
 
 
@@ -118,6 +118,10 @@ def format_program(prog):
         lines.append(f"photo_graph {fgraph(prog.photo_graph)}")
     if prog.graph is not None:  # omitted graph = identity
         lines.append(f"graph {fgraph(prog.graph)}")
+    if prog.checks:
+        lines.append("")
+        for cid, c in prog.checks.items():
+            lines.append(f"check {cid} = {fcall(c.call, CHECKS[c.call.name])}")
     return "\n".join(lines) + "\n"
 
 

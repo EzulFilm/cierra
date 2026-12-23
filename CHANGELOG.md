@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+- New statement `check`: a program can say what its edit must change and what it must not. `change` (lightness, colour,
+  warmth or contrast by lo..hi), `keep` (nothing moves), `hue` (no colour turns), `left` (colour and detail are not
+  washed out) and `white` (clipped lights stay white), each for a region or the whole picture. A check never changes a
+  render. `cierra prove PROGRAM IMAGE [AFTER]` measures them and answers PASS or FAIL; AFTER may come from any program.
+  All but `change` are decided by the largest bad spot, so a small wrong patch is not averaged away. The pictures are
+  measured at about 480 pixels across; a change that averages out at that size is not seen.
+- New: `cierra prove ... --out OUT.png` writes a proof file beside the picture (program, hashes of both pictures, every
+  check with its number, what each node changed), and `cierra verify PROOF BEFORE AFTER` measures again and
+  compares every field it can. It does not say who made the edit or when.
+- `cierra prove` and `cierra verify` read a Display P3 picture (most phone photos) in its own colours and turn it upright;
+  any other profile is refused, and so are see-through pictures and files with several pictures (of a
+  JPEG with extra pictures inside, only the main one is measured). The other commands still ignore profiles, as before.
+- Fixed: one NaN or infinite pixel in the input spread through every op with a blur (up to the whole picture for
+  `local_contrast`). It now stays one pixel. The compiled targets do not have this guard.
 - Changed: `denoise` smooths each colour channel by itself; brightness no longer steers it. Pictures graded with
-  `denoise` look slightly different from before (with `chroma: 0` they do not change). On a test patch the colour noise
-  left is about the same (10 % against 8 %, noise 0.01 cv). A 0.05 cv colour step, 3 px from the edge: 77 % is left
+  `denoise` look slightly different from before (with `chroma: 0` they do not change). On a test patch a little more
+  colour noise is left (about 11 % against 7 %, noise 0.01 cv). A 0.05 cv colour step, 3 px from the edge: 77 % is left
   where only the colour changes (47 % before), and 77 % where the brightness changes too (99 % before), so weak colours
   can bleed a little across such edges. A smaller `edge` or `chroma` keeps them tighter and removes less noise.
 - New op `matte`: no true black and no true white, like a print on uncoated paper. `black` is an ink black (a veil

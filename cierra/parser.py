@@ -366,16 +366,25 @@ class Parser:
             elif kw == "key":
                 kt = self.tok
                 kid = self.ident("a key name")
-                if kid in prog.nodes or kid in prog.keys:
+                if kid in prog.nodes or kid in prog.keys or kid in prog.checks:
                     raise ParseError(f"{kid!r} defined twice", kt.line, kt.col)
                 if kid in RESERVED:
                     raise ParseError(f"{kid!r} is reserved", kt.line, kt.col)
                 self.take("op", "=")
                 prog.keys[kid] = A.Key(kid, self.mask(), kt.line)
+            elif kw == "check":
+                ct = self.tok
+                cid = self.ident("a check name")
+                if cid in prog.nodes or cid in prog.keys or cid in prog.checks:
+                    raise ParseError(f"{cid!r} defined twice", ct.line, ct.col)
+                if cid in RESERVED:
+                    raise ParseError(f"{cid!r} is reserved", ct.line, ct.col)
+                self.take("op", "=")
+                prog.checks[cid] = A.Check(cid, self.call(), ct.line)
             elif kw == "node":
                 nid_tok = self.tok
                 nid = self.ident("a node name")
-                if nid in prog.nodes or nid in prog.keys:
+                if nid in prog.nodes or nid in prog.keys or nid in prog.checks:
                     raise ParseError(f"{nid!r} defined twice", nid_tok.line, nid_tok.col)
                 if nid in RESERVED:
                     raise ParseError(f"{nid!r} is reserved", nid_tok.line, nid_tok.col)

@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 from .format import fcall, fgraph, fmask, fval, format_program, program_hash
-from .ops import OPS, OUTPUTS
+from .ops import CHECKS, OPS, OUTPUTS
 
 VERSION_FILE = re.compile(r"v\d{4,}_[0-9a-f]+\.cierra")  # what commit() writes; the log is not trusted
 
@@ -76,6 +76,10 @@ def diff(old, new):
         b = fgraph(getattr(new, g)) if getattr(new, g) is not None else "none"
         if a != b:
             out.append(f"{g}: {a}  ->  {b}")
+    a, b = ({k: fcall(c.call, CHECKS[c.call.name]) for k, c in p.checks.items()} for p in (old, new))
+    out += [f"- check {k} removed ({a[k]})" for k in a if k not in b]
+    out += [f"+ check {k} added: {b[k]}" if k not in a else f"~ check {k}: {a[k]} -> {b[k]}"
+            for k in b if a.get(k) != b[k]]
     return out or ["no change"]
 
 

@@ -8,7 +8,7 @@ import math
 
 from . import ast as A
 from .errors import CheckError
-from .ops import BLEND_MODES, IDENTITY_DEFAULTS, INPUTS, INTERPS, LIMITS, MASKS, OPS, OUTPUTS
+from .ops import BLEND_MODES, CHECKS, IDENTITY_DEFAULTS, INPUTS, INTERPS, LIMITS, MASKS, OPS, OUTPUTS
 from .parser import parse
 from .targets import blurred
 from .walk import carried_keys, mask_calls, same
@@ -104,6 +104,11 @@ def _param(ctx, where, p, v):
             ctx.err(where, f"expected one of {', '.join(p.choices)}, got {_show(v)}")
             return None
         return name
+    if k == "key":  # the name of a `key` statement (resolved by _check_regions)
+        if not isinstance(v, A.Ident):
+            ctx.err(where, f"expected the name of a key statement, got {_show(v)}")
+            return None
+        return v.name
     if k in ("rgb", "pair"):
         n = 3 if k == "rgb" else 2
         if not isinstance(v, list) or len(v) != n:
@@ -249,7 +254,7 @@ def _resolve_keys(ctx, prog):
                 state[nxt] = 1
                 path.append(nxt)
                 todo.append(iter(edges[nxt]))
-    used = {n for refs in edges.values() for n, _ in refs}
+    used = {n for refs in edges.values() for n, _ in refs} | {c.call.args.get("at") for c in prog.checks.values()}
     for kid, k in prog.keys.items():
         if kid not in used:
             ctx.warnings.append(f"line {k.line} key {kid} is defined but no node uses it")
@@ -327,6 +332,24 @@ def _check_carried(ctx, prog):
                     break
 
 
+def _check_regions(ctx, prog):
+    """`check` statements: known claims, legal values, and a region that can be made on the before picture alone. Run
+    after _resolve_keys, so every key's mask is whole."""
+    for cid, c in prog.checks.items():
+        where = f"line {c.line} check {cid}"
+        at = c.call.args.get("at")
+        if at is None:
+            continue
+        if at not in prog.keys:
+            hint = " (that is a node; write its mask as a key statement)" if at in prog.nodes else ""
+            ctx.err(where, f"at: no key statement named {at!r}{hint}")
+        elif carried_keys(prog.keys[at].mask):
+            ctx.err(where, f"key {at} reads the key of node {', '.join(carried_keys(prog.keys[at].mask))}; a check's "
+                           "region is made on the picture before the edit, so it cannot use a node's key")
+        else:
+            c.target = prog.keys[at].mask
+
+
 def _flat(m):
     """The nodes of one mask expression, not entering the masks key(...) names."""
     out, todo = [], [m]
@@ -392,6 +415,8 @@ def check(prog):
             ctx.err("requires", f"unknown plane {r!r} (planes: {', '.join(AUX)})")
     if len(prog.keys) > LIMITS["key_statements"]:
         ctx.err("program", f"{len(prog.keys)} key statements; at most {LIMITS['key_statements']}")
+    if len(prog.checks) > LIMITS["checks"]:
+        ctx.err("program", f"{len(prog.checks)} checks; at most {LIMITS['checks']}")
     if len(prog.nodes) > LIMITS["nodes"]:
         ctx.err("program", f"{len(prog.nodes)} nodes; at most {LIMITS['nodes']}")
 
@@ -418,8 +443,19 @@ def check(prog):
 
     for kid, k in prog.keys.items():
         k.mask = _mask(ctx, f"line {k.line} key {kid}", k.mask, prog.requires)
+    for cid, c in prog.checks.items():
+        spec = CHECKS.get(c.call.name)
+        if spec is None:
+            ctx.err(f"line {c.line} check {cid}", f"unknown check {c.call.name!r} (checks: {', '.join(CHECKS)})")
+            continue
+        c.call = _call(ctx, f"line {c.line} check {cid}", c.call, spec)
+        for k, v in c.call.args.items():
+            if isinstance(v, A.Keys):
+                ctx.err(f"line {c.line} check {cid} {k}", "keyframes are not allowed here")
     if not ctx.problems:  # names and cycles only once every mask is well formed
         _resolve_keys(ctx, prog)
+    if not ctx.problems:
+        _check_regions(ctx, prog)
 
     # An omitted `graph` is the identity (an output-only program). Limits count both graphs together: node uses, and
     # spatial passes (every use of a spatial node plus every blurred mask call in the node's mask).

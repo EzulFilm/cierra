@@ -421,7 +421,7 @@ Operations:
   denoise()  [spatial, spatial] Spatial noise reduction (guided filter on the ACEScct values): luma is smoothed where it is flatter than `edge` and edges keep their shape; chroma (Cb, Cr) is smoothed over twice the radius, each channel by itself, so its own steps larger than `edge` keep their shape. strength 0 = unchanged. One frame at a time (temporal_denoise averages over frames).
     strength: num 0..1 [x], default 0.5. blend to the filtered picture; 0 = unchanged, 1 = full
     radius_px: num 1..50 [px], default 3.0. box radius of the luma filter (chroma uses twice it)
-    edge: num 0.001..0.2 [cv], default 0.02. luma step kept as an edge (sqrt of the filter's eps); ~2-3x the noise std
+    edge: num 0.001..0.2 [cv], default 0.02. step kept as an edge, in luma and in each colour channel (sqrt of the filter's eps); ~2-3x the noise std
     chroma: num 0..1 [x], default 1.0. chroma smoothing as a share of strength; 0 = luma only
   temporal_denoise()  [spatial, spatial] Temporal noise reduction: each pixel is averaged with the same pixel in up to `frames` neighbouring frames on each side, weighted by how alike a small patch round it is (temporal non-local means), so grain averages out where the picture holds still and moving areas keep the current frame (no ghosting). The neighbours pass through the graph's nodes before this one first, so they are compared as this node sees the frame; `align` first undoes a whole-frame shift (a pan). Needs `requires frames`; at most one use, in graph. strength 0 = unchanged.
     strength: num 0..1 [x], default 0.8. blend to the averaged picture; 0 = unchanged, 1 = full

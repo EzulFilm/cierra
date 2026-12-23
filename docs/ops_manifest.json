@@ -84,6 +84,7 @@
  },
  "language": "cierra",
  "limits": {
+  "checks": 32,
   "graph_depth": 8,
   "graph_refs": 128,
   "ident": 40,
@@ -1380,7 +1381,7 @@
     },
     "edge": {
      "default": 0.02,
-     "doc": "luma step kept as an edge (sqrt of the filter's eps); ~2-3x the noise std",
+     "doc": "step kept as an edge, in luma and in each colour channel (sqrt of the filter's eps); ~2-3x the noise std",
      "keyframable": true,
      "kind": "num",
      "range": [
